@@ -1,0 +1,5 @@
+invoice_number,po_number,vendor_name,erp_amount,erp_status
+INV-2026-1001,PO-8801,Acme Logistics Corp,9720.0,APPROVED
+INV-2026-1002,PO-8802,Global Freight Partners,14200.0,APPROVED
+BOL-2026-3041,PO-8803,Pacific Marine Shipping,11664.0,APPROVED
+INV-2026-1005,PO-8805,Nordic Supply Chain Ltd,5400.0,APPROVED
