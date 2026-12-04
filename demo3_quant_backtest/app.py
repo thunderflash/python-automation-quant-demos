@@ -54,9 +54,50 @@ st.markdown(
 )
 
 
-@st.cache_data
+@st.cache_data(show_spinner=False)
 def load_universe(seed: int = 42):
     return generate_market_universe(seed=seed, n_days=1260)
+
+
+@st.cache_data(show_spinner=False)
+def cached_backtest(
+    strategy_name: str,
+    params: tuple,
+    initial_cap: float,
+    slippage_bps: float,
+    commission_bps: float,
+    impact_coeff: float,
+):
+    uni = load_universe(42)
+    if strategy_name.startswith("Multi-Factor"):
+        mom_win, vol_win, top_k, rebal_freq = params
+        weights = generate_multifactor_weights(
+            uni,
+            mom_window=mom_win,
+            vol_window=vol_win,
+            top_k=top_k,
+            rebalance_freq=rebal_freq,
+        )
+    else:
+        surprise_thresh, hold_days = params
+        weights = generate_earnings_car_weights(
+            uni,
+            surprise_threshold_pct=surprise_thresh,
+            hold_days=hold_days,
+        )
+    res = run_rigorous_backtest(
+        universe=uni,
+        target_weights=weights,
+        initial_capital=initial_cap,
+        slippage_bps=slippage_bps,
+        commission_bps=commission_bps,
+        impact_coeff=impact_coeff,
+    )
+    strat_m = compute_institutional_metrics(res.equity_curve, res.daily_returns, res.turnover, res.total_cost_dollars)
+    bench_m = compute_institutional_metrics(res.benchmark_curve, res.benchmark_returns, pd.Series(0.0, index=res.turnover.index), 0.0)
+    wfa_df = run_walk_forward_analysis(res.daily_returns, n_splits=4, is_ratio=0.7)
+    mc = run_monte_carlo_stress_test(res.daily_returns, initial_capital=initial_cap, n_sims=300)
+    return res, strat_m, bench_m, wfa_df, mc
 
 
 universe = load_universe(42)
@@ -99,31 +140,18 @@ with st.sidebar:
     show_naive = st.checkbox("Overlay Naive Look-Ahead Baseline (close[t] fill)", value=False)
 
 if strategy_name.startswith("Multi-Factor"):
-    weights = generate_multifactor_weights(
-        universe,
-        mom_window=mom_win,
-        vol_window=vol_win,
-        top_k=top_k,
-        rebalance_freq=rebal_freq,
-    )
+    strat_params = (mom_win, vol_win, top_k, rebal_freq)
 else:
-    weights = generate_earnings_car_weights(
-        universe,
-        surprise_threshold_pct=surprise_thresh,
-        hold_days=hold_days,
-    )
+    strat_params = (surprise_thresh, hold_days)
 
-res = run_rigorous_backtest(
-    universe=universe,
-    target_weights=weights,
-    initial_capital=float(initial_cap),
+res, strat_m, bench_m, wfa_df, mc = cached_backtest(
+    strategy_name=strategy_name,
+    params=strat_params,
+    initial_cap=float(initial_cap),
     slippage_bps=slippage_bps,
     commission_bps=commission_bps,
     impact_coeff=impact_coeff,
 )
-
-strat_m = compute_institutional_metrics(res.equity_curve, res.daily_returns, res.turnover, res.total_cost_dollars)
-bench_m = compute_institutional_metrics(res.benchmark_curve, res.benchmark_returns, pd.Series(0.0, index=res.turnover.index), 0.0)
 
 c1, c2, c3, c4, c5, c6 = st.columns(6)
 c1.markdown(f'<div class="kpi-card"><div class="kpi-label">CAGR</div><div class="kpi-value">{strat_m["cagr"]*100:.2f}%</div><div class="kpi-sub">Bench: {bench_m["cagr"]*100:.2f}%</div></div>', unsafe_allow_html=True)
@@ -214,7 +242,6 @@ with tab2:
 
 with tab3:
     st.subheader("1. Out-of-Sample Walk-Forward Analysis (4 Rolling Folds)")
-    wfa_df = run_walk_forward_analysis(res.daily_returns, n_splits=4, is_ratio=0.7)
     col_w1, col_w2 = st.columns([1.2, 1])
     with col_w1:
         st.dataframe(wfa_df, use_container_width=True, hide_index=True)
@@ -226,7 +253,6 @@ with tab3:
         st.plotly_chart(fig_wfa, use_container_width=True)
 
     st.subheader("2. Block-Bootstrap Monte Carlo Stress Test (300 Paths, 1-Year Forward)")
-    mc = run_monte_carlo_stress_test(res.daily_returns, initial_capital=float(initial_cap), n_sims=300)
     mc1, mc2, mc3, mc4 = st.columns(4)
     mc1.metric("Median 1Y Return", f"{mc['median_return']*100:.2f}%")
     mc2.metric("95% 1Y VaR", f"{mc['var_95']*100:.2f}%")

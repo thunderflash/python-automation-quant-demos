@@ -49,7 +49,19 @@ st.markdown(
 )
 
 DATA_DIR = ROOT_DIR / "data"
-erp_sample_path = ensure_sample_data(DATA_DIR)
+
+
+@st.cache_resource
+def init_sample_data(data_dir: Path) -> Path:
+    return ensure_sample_data(data_dir)
+
+
+@st.cache_data(show_spinner=False)
+def cached_parse_pdf(pdf_bytes: bytes, filename: str):
+    return parse_pdf_bytes(pdf_bytes, filename)
+
+
+erp_sample_path = init_sample_data(DATA_DIR)
 
 st.title("🧾 Unstructured PDF Parser & Multi-System ERP Reconciliation")
 st.caption("Production-Grade Document ETL • Pydantic Schema Enforcement • Line-Item Checksum Guard • SHA-256 Idempotency • XlsxWriter Audit Report")
@@ -104,11 +116,11 @@ parsed_docs = []
 if data_source == "Built-in 5-PDF Test Batch":
     pdf_files = sorted(DATA_DIR.glob("*.pdf"))
     for p in pdf_files:
-        parsed_docs.append(parse_pdf_bytes(p.read_bytes(), p.name))
+        parsed_docs.append(cached_parse_pdf(p.read_bytes(), p.name))
 else:
     if uploaded_pdfs:
         for f in uploaded_pdfs:
-            parsed_docs.append(parse_pdf_bytes(f.read(), f.name))
+            parsed_docs.append(cached_parse_pdf(f.read(), f.name))
 
 if not parsed_docs:
     st.info("Upload one or more PDF files in the sidebar, or switch to **Built-in 5-PDF Test Batch** to preview the full pipeline.")
