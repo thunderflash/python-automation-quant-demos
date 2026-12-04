@@ -35,3 +35,17 @@ def test_demo2_end_to_end_reconciliation(tmp_path: Path) -> None:
     xlsx_bytes = build_audit_workbook(records, parsed, events)
     assert len(xlsx_bytes) > 5000
     assert xlsx_bytes[:2] == b"PK"  # valid ZIP/XLSX container
+
+
+def test_demo2_custom_erp_csv_aliases() -> None:
+    import pytest
+    custom_df = pd.DataFrame([
+        {"Invoice #": "INV-2026-1001", "Amount": "$9,720.00", "Vendor": "Acme"},
+    ])
+    engine = ReconciliationEngine(erp_df=custom_df, tolerance=0.05)
+    assert "invoice_number" in engine.erp_df.columns
+    assert engine.erp_df.iloc[0]["erp_amount"] == 9720.0
+
+    bad_df = pd.DataFrame([{"foo": 1, "bar": 2}])
+    with pytest.raises(ValueError, match="missing required column"):
+        ReconciliationEngine(erp_df=bad_df)

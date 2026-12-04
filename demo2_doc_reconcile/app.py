@@ -114,8 +114,13 @@ if not parsed_docs:
     st.info("Upload one or more PDF files in the sidebar, or switch to **Built-in 5-PDF Test Batch** to preview the full pipeline.")
     st.stop()
 
-engine = ReconciliationEngine(erp_df=erp_df, tolerance=tolerance)
-records, audit_events = engine.reconcile_batch(parsed_docs)
+try:
+    engine = ReconciliationEngine(erp_df=erp_df, tolerance=tolerance)
+    records, audit_events = engine.reconcile_batch(parsed_docs)
+except ValueError as exc:
+    st.error(f"❌ ERP CSV Schema Error: {exc}")
+    st.info("Tip: Your CSV should include an invoice column (e.g. `invoice_number`, `Invoice #`) and an amount column (e.g. `erp_amount`, `Amount`).")
+    st.stop()
 
 # Compute KPIs
 total_docs = len(records)

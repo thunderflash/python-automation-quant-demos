@@ -1,18 +1,76 @@
 from __future__ import annotations
 
+import re
 from typing import Dict, List, Set, Tuple
 import pandas as pd
 
 from .schemas import AuditEvent, ParsedDocument, ReconciliationRecord, ReconciliationStatus
 
 
+_INVOICE_COL_ALIASES = {
+    "invoice_number", "invoice_no", "invoice_#", "invoice", "inv_no", "inv_#",
+    "inv_number", "document_number", "doc_no", "bol_no", "bill_no",
+}
+_AMOUNT_COL_ALIASES = {
+    "erp_amount", "amount", "total", "total_amount", "erp_total",
+    "invoice_amount", "net_amount", "balance", "amt",
+}
+_VENDOR_COL_ALIASES = {
+    "vendor_name", "vendor", "supplier", "supplier_name", "carrier", "merchant",
+}
+
+
+def normalize_erp_dataframe(df: pd.DataFrame) -> pd.DataFrame:
+    """Normalize custom ERP CSV column names and currency values."""
+    out = df.copy()
+    raw_cols = list(out.columns)
+    norm_map = {
+        c: re.sub(r"[\s\-]+", "_", str(c).replace("\ufeff", "").strip().lower())
+        for c in raw_cols
+    }
+    out = out.rename(columns=norm_map)
+
+    if "invoice_number" not in out.columns:
+        match = next((c for c in out.columns if c in _INVOICE_COL_ALIASES), None)
+        if match:
+            out = out.rename(columns={match: "invoice_number"})
+
+    if "erp_amount" not in out.columns:
+        match = next((c for c in out.columns if c in _AMOUNT_COL_ALIASES), None)
+        if match:
+            out = out.rename(columns={match: "erp_amount"})
+
+    if "vendor_name" not in out.columns:
+        match = next((c for c in out.columns if c in _VENDOR_COL_ALIASES), None)
+        if match:
+            out = out.rename(columns={match: "vendor_name"})
+        else:
+            out["vendor_name"] = "Unknown Vendor"
+
+    missing = [req for req in ("invoice_number", "erp_amount") if req not in out.columns]
+    if missing:
+        raise ValueError(
+            f"Custom ERP CSV is missing required column(s): {', '.join(missing)}. "
+            f"Detected columns: {raw_cols}. "
+            f"Expected e.g. 'invoice_number' (or 'Invoice #') and 'erp_amount' (or 'Amount')."
+        )
+
+    out["invoice_number"] = out["invoice_number"].astype(str).str.strip().str.upper()
+    out["erp_amount"] = (
+        out["erp_amount"]
+        .astype(str)
+        .str.replace(r"[^\d.\-]", "", regex=True)
+        .replace("", "0")
+        .astype(float)
+    )
+    return out
+
+
 class ReconciliationEngine:
     """Idempotent document reconciliation engine against ERP ledger records."""
 
     def __init__(self, erp_df: pd.DataFrame, tolerance: float = 0.05) -> None:
-        self.erp_df = erp_df.copy()
-        if not self.erp_df.empty:
-            self.erp_df["invoice_number"] = self.erp_df["invoice_number"].astype(str).str.strip().str.upper()
+        self.erp_df = normalize_erp_dataframe(erp_df) if not erp_df.empty else erp_df.copy()
         self.tolerance = tolerance
         self.processed_hashes: Set[str] = set()
         self.processed_invoices: Set[str] = set()
